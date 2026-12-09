@@ -15,6 +15,17 @@ it('passes on a healthy package and reports every item', function () {
         ->not->toContain('help[');
 });
 
+it('passes a provider declared with a leading backslash', function () {
+    $composer = json_decode(file_get_contents(test()->fixture.'/composer.json'), true);
+    $composer['extra']['laravel']['providers'] = array_map(static fn (string $provider): string => '\\'.$provider, $composer['extra']['laravel']['providers']);
+    file_put_contents(test()->fixture.'/composer.json', json_encode($composer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+    $process = partisanWithEnv(['PARTISAN_AGENT' => '1'], 'partisan:check');
+
+    expect($process->getExitCode())->toBe(0, $process->getOutput().$process->getErrorOutput())
+        ->and($process->getOutput())->toContain('providers: pass — 2 registered (AdminPanelProvider, WidgetServiceProvider)');
+});
+
 it('renders PASS and FAIL columns for people', function () {
     $process = partisanExpectingSuccess('partisan:check');
 
@@ -268,8 +279,8 @@ it('reports a booted callback that a package provider adds', function () {
         ->toContain('autoload: pass');
 });
 
-it('leaves a provider from another package to end the run, even when a package provider registers it', function () {
-    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
+it('leaves a provider from another package to end the run, even when a package provider registers it', function (string $method) {
+    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', str_replace('METHOD', $method, <<<'PHP'
         <?php
 
         namespace Vendor\Other {
@@ -277,7 +288,7 @@ it('leaves a provider from another package to end the run, even when a package p
 
             class OtherServiceProvider extends ServiceProvider
             {
-                public function boot(): void
+                public function METHOD(): void
                 {
                     throw new \RuntimeException('other package failed');
                 }
@@ -295,14 +306,14 @@ it('leaves a provider from another package to end the run, even when a package p
                 }
             }
         }
-        PHP);
+        PHP));
 
     $process = partisanWithEnv(['PARTISAN_AGENT' => '1'], 'partisan:check');
 
     expect($process->getExitCode())->toBe(1)
         ->and($process->getOutput().$process->getErrorOutput())->toContain('other package failed')
-        ->and($process->getOutput())->not->toContain('autoload: pass');
-});
+        ->and($process->getOutput())->not->toContain('providers: fail')->not->toContain('autoload: pass');
+})->with(['register', 'boot']);
 
 it('still ends a generator with the exception when a provider throws', function () {
     file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'

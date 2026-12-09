@@ -16,7 +16,7 @@ use Throwable;
  * Guarded: the providers declared in composer.json, and any provider in the
  * package's namespace that one of them registers. Not guarded: providers
  * from other packages, even when a package provider registers them, and
- * anything that first runs after the application has booted (a deferred
+ * anything that first loads after the application has booted (a deferred
  * provider, an afterResolving callback): those end the run as before.
  */
 class GuardedApplication extends Application
@@ -41,6 +41,11 @@ class GuardedApplication extends Application
 
     /** @var array<string, ProviderFailure> */
     protected array $providerFailures = [];
+
+    /**
+     * The last exception from a provider that is not guarded.
+     */
+    protected ?Throwable $unguardedError = null;
 
     /**
      * @param  list<string>  $providers
@@ -76,17 +81,24 @@ class GuardedApplication extends Application
         $key = self::normalise($name);
 
         if (! $this->guards($key)) {
-            // Another package's provider: its booted callbacks are its own.
-            return $this->whileGuarding(null, fn () => parent::register($provider, $force));
+            // Its booted callbacks are its own, and so is what it throws:
+            // a guarded provider that registers it must not take the blame.
+            try {
+                return $this->whileGuarding(null, fn () => parent::register($provider, $force));
+            } catch (Throwable $error) {
+                $this->unguardedError = $error;
+
+                throw $error;
+            }
         }
 
         if (isset($this->providerFailures[$key])) {
-            return is_string($provider) ? self::placeholder($this) : $provider;
+            return $provider instanceof ServiceProvider ? $provider : ($this->getProvider($name) ?? self::placeholder($this));
         }
 
-        $parent = $this->guardedProviders[$key] ??= $this->currentGuarded;
+        $this->guardedProviders[$key] ??= $this->currentGuarded;
 
-        return $this->whileGuarding($name, function () use ($provider, $force, $key, $name, $parent) {
+        return $this->whileGuarding($name, function () use ($provider, $force, $name) {
             try {
                 if (is_string($provider) && ! $this->getProvider($provider)) {
                     $provider = $this->resolveProvider($provider);
@@ -94,7 +106,7 @@ class GuardedApplication extends Application
 
                 return parent::register($provider, $force);
             } catch (Throwable $error) {
-                $this->providerFailures[$key] = new ProviderFailure($name, 'register', $error, $parent);
+                $this->fail($name, 'register', $error);
 
                 return $provider instanceof ServiceProvider ? $provider : self::placeholder($this);
             }
@@ -105,19 +117,23 @@ class GuardedApplication extends Application
     {
         $key = self::normalise($provider::class);
 
-        if (! array_key_exists($key, $this->guardedProviders) || isset($this->providerFailures[$key])) {
-            if (! isset($this->providerFailures[$key])) {
-                parent::bootProvider($provider);
-            }
+        if (isset($this->providerFailures[$key])) {
+            return;
+        }
+
+        // After boot a provider loads because something asked for its
+        // service: see guards().
+        if ($this->isBooted() || ! array_key_exists($key, $this->guardedProviders)) {
+            parent::bootProvider($provider);
 
             return;
         }
 
-        $this->whileGuarding($provider::class, function () use ($provider, $key) {
+        $this->whileGuarding($provider::class, function () use ($provider) {
             try {
                 parent::bootProvider($provider);
             } catch (Throwable $error) {
-                $this->providerFailures[$key] ??= new ProviderFailure($provider::class, 'boot', $error, $this->guardedProviders[$key]);
+                $this->fail($provider::class, 'boot', $error);
             }
         });
     }
@@ -137,18 +153,33 @@ class GuardedApplication extends Application
         }
 
         parent::booted(function ($app) use ($callback, $owner) {
-            $key = self::normalise($owner);
-
-            if (isset($this->providerFailures[$key])) {
+            if ($this->providerFailed($owner)) {
                 return;
             }
 
             try {
                 $callback($app);
             } catch (Throwable $error) {
-                $this->providerFailures[$key] = new ProviderFailure($owner, 'booted', $error, $this->guardedProviders[$key] ?? null);
+                $this->fail($owner, 'booted', $error);
             }
         });
+    }
+
+    /**
+     * Records what a guarded provider threw, unless the exception comes
+     * from a provider that is not guarded: that one still ends the run.
+     *
+     * @param  'register'|'boot'|'booted'  $phase
+     */
+    protected function fail(string $provider, string $phase, Throwable $error): void
+    {
+        if ($error === $this->unguardedError) {
+            throw $error;
+        }
+
+        $key = self::normalise($provider);
+
+        $this->providerFailures[$key] ??= new ProviderFailure($provider, $phase, $error, $this->guardedProviders[$key] ?? null);
     }
 
     /**
@@ -163,7 +194,7 @@ class GuardedApplication extends Application
                 || ($this->guardedNamespace !== null && str_starts_with($key, $this->guardedNamespace));
         }
 
-        // After boot, a provider registers because something asked for its
+        // After boot, a provider loads because something asked for its
         // service (a deferred provider): swallowing the failure there would
         // only move it to a confusing "Target class does not exist".
         return array_key_exists($key, $this->guardedProviders) && ! $this->isBooted();

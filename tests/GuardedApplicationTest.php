@@ -13,6 +13,22 @@ class GuardedTestThrowingProvider extends ServiceProvider
     }
 }
 
+class GuardedTestBootThrowingProvider extends ServiceProvider
+{
+    public function boot(): void
+    {
+        throw new RuntimeException('boot failed');
+    }
+}
+
+class GuardedTestRegisteringProvider extends ServiceProvider
+{
+    public function boot(): void
+    {
+        $this->app->instance('registered again', $this->app->register(GuardedTestBootThrowingProvider::class));
+    }
+}
+
 it('returns a service provider when a guarded provider fails to register', function () {
     $app = new GuardedApplication(sys_get_temp_dir());
     $app->guardProviders(['\\guardedTestThrowingProvider']);
@@ -31,6 +47,26 @@ it('leaves a provider that registers after boot to throw, as a deferred provider
 
     expect(fn () => $app->register(GuardedTestThrowingProvider::class))->toThrow(RuntimeException::class, 'register failed')
         ->and($app->providerFailed(GuardedTestThrowingProvider::class))->toBeFalse();
+});
+
+it('leaves a provider that boots after boot to throw too', function () {
+    $app = new GuardedApplication(sys_get_temp_dir());
+    $app->guardProviders([GuardedTestBootThrowingProvider::class]);
+    $app->boot();
+
+    expect(fn () => $app->register(GuardedTestBootThrowingProvider::class))->toThrow(RuntimeException::class, 'boot failed')
+        ->and($app->providerFailed(GuardedTestBootThrowingProvider::class))->toBeFalse();
+});
+
+it('returns the registered instance when a provider that failed to boot is registered again', function () {
+    $app = new GuardedApplication(sys_get_temp_dir());
+    $app->guardProviders([GuardedTestBootThrowingProvider::class, GuardedTestRegisteringProvider::class]);
+    $provider = $app->register(GuardedTestBootThrowingProvider::class);
+    $app->register(GuardedTestRegisteringProvider::class);
+    $app->boot();
+
+    expect($app->providerFailed(GuardedTestBootThrowingProvider::class))->toBeTrue()
+        ->and($app->make('registered again'))->toBe($provider);
 });
 
 it('builds the application with the same steps as Testbench', function () {

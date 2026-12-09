@@ -69,7 +69,7 @@ final class PackageContext
             sourcePath: $rootPath.DIRECTORY_SEPARATOR.trim($sourcePath, '/'),
             testsNamespace: $testsNamespace,
             testsPath: $rootPath.DIRECTORY_SEPARATOR.trim($testsPath, '/'),
-            providers: (array) ($composer['extra']['laravel']['providers'] ?? []),
+            providers: array_map(static fn ($provider): string => ltrim((string) $provider, '\\'), (array) ($composer['extra']['laravel']['providers'] ?? [])),
             autoload: $autoload,
             name: (string) ($composer['name'] ?? ''),
         );
