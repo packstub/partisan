@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.1 — 2026-12-09
+
 - `partisan:check` and `partisan:about` report a service provider that throws while registering or booting, as a failing `providers` row with the exception, and go on with the other rows (#30)
 - Agent mode works next to Laravel Pulse and other packages that call `reportable()`, `renderable()` or another method of Laravel's exception handler
 
