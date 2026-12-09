@@ -14,7 +14,9 @@ use Throwable;
  * Wraps the application's exception handler in agent mode: after an input
  * error ("The --model option does not exist", a missing argument) the
  * command's compact usage follows the message, so the retry needs no
- * separate --help run.
+ * separate --help run. Anything else asked of the handler (reportable(),
+ * renderable(), ignore() … from a package such as Laravel Pulse) goes to
+ * the application's own handler.
  */
 final class AgentExceptionHandler implements Contract
 {
@@ -65,6 +67,17 @@ final class AgentExceptionHandler implements Contract
 
         $output->writeln('');
         $this->help->render($command, $output);
+    }
+
+    /**
+     * @param  array<int, mixed>  $arguments
+     */
+    public function __call(string $method, array $arguments): mixed
+    {
+        $result = $this->inner->{$method}(...$arguments);
+
+        // Keep fluent calls on the wrapper.
+        return $result === $this->inner ? $this : $result;
     }
 
     /**
