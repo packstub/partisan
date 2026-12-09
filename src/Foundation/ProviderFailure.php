@@ -11,7 +11,7 @@ use Throwable;
 final readonly class ProviderFailure
 {
     /**
-     * @param  'register'|'boot'  $phase
+     * @param  'register'|'boot'|'booted'  $phase
      * @param  string|null  $registeredBy  the package provider that registered this one, if not declared itself
      */
     public function __construct(
@@ -39,11 +39,11 @@ final readonly class ProviderFailure
         $message = Str::limit((string) preg_replace('/\s+/', ' ', trim($this->error->getMessage())), 300);
 
         return \sprintf(
-            '%s%s threw %s in %s(): %s (%s:%d)',
+            '%s%s threw %s in %s: %s (%s:%d)',
             $this->provider,
             $this->registeredBy === null ? '' : ' (registered by '.$this->registeredBy.')',
             $this->error::class,
-            $this->phase,
+            $this->phase === 'booted' ? 'a booted callback' : $this->phase.'()',
             $message,
             $file,
             $this->error->getLine(),

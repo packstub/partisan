@@ -10,7 +10,6 @@ use Packstub\Partisan\Agent\AgentMode;
 use Packstub\Partisan\Console\Concerns\InteractsWithPackage;
 use Packstub\Partisan\Database\PackageDatabase;
 use Packstub\Partisan\Foundation\GuardedApplication;
-use Packstub\Partisan\Foundation\ProviderFailure;
 use Packstub\Partisan\Support\AutoloadAudit;
 use Symfony\Component\Process\Process;
 use Throwable;
@@ -58,8 +57,7 @@ class CheckCommand extends Command
 
         $app = $this->laravel instanceof GuardedApplication ? $this->laravel : null;
         $root = $this->package()->rootPath;
-        $problems = array_map(static fn (ProviderFailure $failure): string => $failure->describe($root), array_values($app?->providerFailures() ?? []));
-        $help = $problems === [] ? [] : ['Fix the exception first: the rows below describe the package without '.(count($problems) === 1 ? 'that provider' : 'those providers')];
+        $failures = array_values($app?->providerFailures() ?? []);
         $missing = [];
 
         foreach ($declared as $provider) {
@@ -76,14 +74,22 @@ class CheckCommand extends Command
             }
         }
 
-        if ($missing !== []) {
-            $problems[] = 'not registered: '.implode(', ', $missing);
-            $help[] = 'Check the class names in composer.json extra.laravel.providers and that each class is autoloadable';
+        // One row per problem: an exception message may contain any
+        // separator, so rows are never joined.
+        foreach ($failures as $index => $failure) {
+            $this->item(
+                'providers',
+                'fail',
+                $failure->describe($root),
+                $index === 0 ? 'Fix the exception first: the rows below describe the package without '.(count($failures) === 1 ? 'that provider' : 'those providers') : null,
+            );
         }
 
-        if ($problems !== []) {
-            $this->item('providers', 'fail', implode('; ', $problems), implode('. ', $help));
+        if ($missing !== []) {
+            $this->item('providers', 'fail', 'not registered: '.implode(', ', $missing), 'Check the class names in composer.json extra.laravel.providers and that each class is autoloadable');
+        }
 
+        if ($failures !== [] || $missing !== []) {
             return;
         }
 

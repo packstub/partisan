@@ -171,7 +171,7 @@ it('reports a throwing provider however the command is typed', function (array $
     'a provider declared with a leading backslash' => [['partisan:check'], true],
 ]);
 
-it('reports a throwing provider and an unregistered one in the same row', function () {
+it('reports a throwing provider and an unregistered one on rows of their own', function () {
     $composer = json_decode(file_get_contents(test()->fixture.'/composer.json'), true);
     $composer['extra']['laravel']['providers'][] = 'Acme\Widget\MissingServiceProvider';
     file_put_contents(test()->fixture.'/composer.json', json_encode($composer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
@@ -186,7 +186,7 @@ it('reports a throwing provider and an unregistered one in the same row', functi
         {
             public function boot(): void
             {
-                throw new \RuntimeException("first line\n  second line");
+                throw new \RuntimeException("first line;\n  second line");
             }
         }
         PHP);
@@ -195,9 +195,113 @@ it('reports a throwing provider and an unregistered one in the same row', functi
 
     expect($process->getExitCode())->toBe(1)
         ->and($process->getOutput())
-        ->toContain('threw RuntimeException in boot(): first line second line (src/WidgetServiceProvider.php:11); not registered: Acme\Widget\MissingServiceProvider')
+        ->toContain("providers: fail — Acme\\Widget\\WidgetServiceProvider threw RuntimeException in boot(): first line; second line (src/WidgetServiceProvider.php:11)\n")
+        ->toContain("providers: fail — not registered: Acme\\Widget\\MissingServiceProvider\n")
         ->toContain('Fix the exception first')
         ->toContain('Check the class names');
+});
+
+it('reports a package provider registered from boot() that throws while registering', function () {
+    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Acme\Widget;
+
+        use Illuminate\Support\ServiceProvider;
+
+        class WidgetServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                $this->app->register(EventsServiceProvider::class);
+            }
+        }
+        PHP);
+    file_put_contents(test()->fixture.'/src/EventsServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Acme\Widget;
+
+        use Illuminate\Support\ServiceProvider;
+
+        class EventsServiceProvider extends ServiceProvider
+        {
+            public function register(): void
+            {
+                throw new \RuntimeException('events register failed');
+            }
+        }
+        PHP);
+
+    $process = partisanWithEnv(['PARTISAN_AGENT' => '1'], 'partisan:check');
+
+    expect($process->getExitCode())->toBe(1)
+        ->and($process->getOutput())
+        ->toContain('providers: fail — Acme\Widget\EventsServiceProvider (registered by Acme\Widget\WidgetServiceProvider) threw RuntimeException in register(): events register failed (src/EventsServiceProvider.php:11)')
+        ->not->toContain('Acme\Widget\WidgetServiceProvider threw');
+});
+
+it('reports a booted callback that a package provider adds', function () {
+    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Acme\Widget;
+
+        use Illuminate\Support\ServiceProvider;
+
+        class WidgetServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                $this->app->booted(function () {
+                    throw new \RuntimeException('routes failed');
+                });
+            }
+        }
+        PHP);
+
+    $process = partisanWithEnv(['PARTISAN_AGENT' => '1'], 'partisan:check');
+
+    expect($process->getExitCode())->toBe(1)
+        ->and($process->getOutput())
+        ->toContain('providers: fail — Acme\Widget\WidgetServiceProvider threw RuntimeException in a booted callback: routes failed')
+        ->toContain('autoload: pass');
+});
+
+it('leaves a provider from another package to end the run, even when a package provider registers it', function () {
+    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Vendor\Other {
+            use Illuminate\Support\ServiceProvider;
+
+            class OtherServiceProvider extends ServiceProvider
+            {
+                public function boot(): void
+                {
+                    throw new \RuntimeException('other package failed');
+                }
+            }
+        }
+
+        namespace Acme\Widget {
+            use Illuminate\Support\ServiceProvider;
+
+            class WidgetServiceProvider extends ServiceProvider
+            {
+                public function register(): void
+                {
+                    $this->app->register(\Vendor\Other\OtherServiceProvider::class);
+                }
+            }
+        }
+        PHP);
+
+    $process = partisanWithEnv(['PARTISAN_AGENT' => '1'], 'partisan:check');
+
+    expect($process->getExitCode())->toBe(1)
+        ->and($process->getOutput().$process->getErrorOutput())->toContain('other package failed')
+        ->and($process->getOutput())->not->toContain('autoload: pass');
 });
 
 it('still ends a generator with the exception when a provider throws', function () {

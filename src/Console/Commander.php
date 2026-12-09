@@ -108,7 +108,7 @@ class Commander extends TestbenchCommander
             $this->package->applyTo($app);
 
             if ($app instanceof GuardedApplication && $this->reportsProviderFailures()) {
-                $app->guardProviders($this->package->providers);
+                $app->guardProviders($this->package->providers, $this->package->namespace);
             }
 
             $testbench($app);
