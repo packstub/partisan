@@ -107,3 +107,44 @@ it('follows an input error with the generator usage so the retry needs no --help
         ->toContain('-m, --migration')
         ->not->toContain('Run `vendor/bin/partisan make:model --help`');
 });
+
+it('keeps working when a package configures the exception handler, as Laravel Pulse does', function () {
+    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Acme\Widget;
+
+        use Illuminate\Contracts\Debug\ExceptionHandler;
+        use Illuminate\Support\ServiceProvider;
+
+        class WidgetServiceProvider extends ServiceProvider
+        {
+            public function register(): void
+            {
+                // laravel/pulse, Recorders\Exceptions: a method of the
+                // framework's handler, not of the contract.
+                $this->callAfterResolving(ExceptionHandler::class, function (ExceptionHandler $handler) {
+                    $handler->reportable(function (\Throwable $e) {});
+                });
+            }
+
+            public function boot(): void
+            {
+                $this->app->make(ExceptionHandler::class)->renderable(function (\LogicException $e) {});
+            }
+        }
+        PHP);
+
+    $process = partisanWithEnv(['PARTISAN_AGENT' => '1'], 'make:model', 'Invoice');
+
+    expect($process->getExitCode())->toBe(0, $process->getOutput().$process->getErrorOutput())
+        ->and($process->getOutput())->toContain('  - src/Models/Invoice.php');
+
+    // The usage after an input error still comes from partisan's wrapper.
+    $typo = partisanWithEnv(['PARTISAN_AGENT' => '1'], 'make:model', 'Invoice', '--nope');
+
+    expect($typo->getOutput().$typo->getErrorOutput())
+        ->toContain('--nope')
+        ->toContain('make:model')
+        ->not->toContain('undefined method');
+});

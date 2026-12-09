@@ -5,6 +5,7 @@ namespace Packstub\Partisan\Agent;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Contracts\Debug\ExceptionHandler as Contract;
 use Illuminate\Contracts\Foundation\Application;
+use Packstub\Partisan\Support\CommandLine;
 use Symfony\Component\Console\Exception\CommandNotFoundException;
 use Symfony\Component\Console\Exception\ExceptionInterface as ConsoleException;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -14,7 +15,9 @@ use Throwable;
  * Wraps the application's exception handler in agent mode: after an input
  * error ("The --model option does not exist", a missing argument) the
  * command's compact usage follows the message, so the retry needs no
- * separate --help run.
+ * separate --help run. Anything else asked of the handler (reportable(),
+ * renderable(), ignore() … from a package such as Laravel Pulse) goes to
+ * the application's own handler.
  */
 final class AgentExceptionHandler implements Contract
 {
@@ -47,7 +50,7 @@ final class AgentExceptionHandler implements Contract
             return;
         }
 
-        $name = self::commandName();
+        $name = CommandLine::commandName();
 
         if ($name === null) {
             return;
@@ -68,19 +71,13 @@ final class AgentExceptionHandler implements Contract
     }
 
     /**
-     * The command named on the command line, if any.
+     * @param  array<int, mixed>  $arguments
      */
-    private static function commandName(): ?string
+    public function __call(string $method, array $arguments): mixed
     {
-        /** @var array<int, string> $argv */
-        $argv = $_SERVER['argv'] ?? [];
+        $result = $this->inner->{$method}(...$arguments);
 
-        foreach (array_slice($argv, 1) as $argument) {
-            if ($argument !== '' && ! str_starts_with($argument, '-')) {
-                return $argument;
-            }
-        }
-
-        return null;
+        // Keep fluent calls on the wrapper.
+        return $result === $this->inner ? $this : $result;
     }
 }

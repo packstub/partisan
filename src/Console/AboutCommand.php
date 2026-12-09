@@ -5,6 +5,7 @@ namespace Packstub\Partisan\Console;
 use Illuminate\Console\Command;
 use Packstub\Partisan\Agent\AgentMode;
 use Packstub\Partisan\Console\Concerns\InteractsWithPackage;
+use Packstub\Partisan\Foundation\GuardedApplication;
 
 class AboutCommand extends Command
 {
@@ -35,7 +36,27 @@ class AboutCommand extends Command
             $package->providers === [] ? '(none declared in composer.json extra.laravel.providers)' : implode(', ', $package->providers)
         );
 
+        foreach ($this->providerFailures() as $failure) {
+            $this->components->twoColumnDetail('Provider failed', $failure);
+        }
+
         return self::SUCCESS;
+    }
+
+    /**
+     * Package providers that threw while registering or booting.
+     *
+     * @return list<string>
+     */
+    protected function providerFailures(): array
+    {
+        if (! $this->laravel instanceof GuardedApplication) {
+            return [];
+        }
+
+        $root = $this->package()->rootPath;
+
+        return array_values(array_map(static fn ($failure): string => $failure->describe($root), $this->laravel->providerFailures()));
     }
 
     /**
@@ -60,6 +81,17 @@ class AboutCommand extends Command
         $this->line('tests: '.$relative($package->testsPath).' ('.$package->testsNamespace.')');
         $this->line('database: '.$relative($this->laravel->databasePath()));
         $this->line(\sprintf('providers[%d]: %s', count($package->providers), implode(', ', $package->providers)));
+
+        $failures = $this->providerFailures();
+
+        if ($failures !== []) {
+            $this->line(\sprintf('failed providers[%d]:', count($failures)));
+
+            foreach ($failures as $failure) {
+                $this->line('  - '.$failure);
+            }
+        }
+
         $this->line('artisan: '.$artisan);
         $this->line(\sprintf('generators[%d]: %s', count($generators), implode(', ', $generators)));
         $this->line('help[4]:');
