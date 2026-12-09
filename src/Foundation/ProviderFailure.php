@@ -2,6 +2,7 @@
 
 namespace Packstub\Partisan\Foundation;
 
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -10,17 +11,19 @@ use Throwable;
 final readonly class ProviderFailure
 {
     /**
-     * @param  class-string  $provider
      * @param  'register'|'boot'  $phase
+     * @param  string|null  $registeredBy  the package provider that registered this one, if not declared itself
      */
     public function __construct(
         public string $provider,
         public string $phase,
         public Throwable $error,
+        public ?string $registeredBy = null,
     ) {}
 
     /**
-     * "Acme\FooServiceProvider threw RuntimeException in boot(): message (src/FooServiceProvider.php:12)"
+     * "Acme\FooServiceProvider threw RuntimeException in boot(): message (src/FooServiceProvider.php:12)",
+     * always on one line.
      */
     public function describe(string $rootPath): string
     {
@@ -31,12 +34,17 @@ final readonly class ProviderFailure
             $file = substr($file, strlen($prefix));
         }
 
+        // Agent-mode output is one line per row: a multi-line message (a
+        // query exception, a dump) must not break it.
+        $message = Str::limit((string) preg_replace('/\s+/', ' ', trim($this->error->getMessage())), 300);
+
         return \sprintf(
-            '%s threw %s in %s(): %s (%s:%d)',
+            '%s%s threw %s in %s(): %s (%s:%d)',
             $this->provider,
+            $this->registeredBy === null ? '' : ' (registered by '.$this->registeredBy.')',
             $this->error::class,
             $this->phase,
-            $this->error->getMessage(),
+            $message,
             $file,
             $this->error->getLine(),
         );

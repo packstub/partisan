@@ -96,6 +96,110 @@ it('reports a provider that throws while registering', function () {
         ->toContain('autoload');
 });
 
+it('reports a provider that a package provider registers itself', function () {
+    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Acme\Widget;
+
+        use Illuminate\Support\ServiceProvider;
+
+        class WidgetServiceProvider extends ServiceProvider
+        {
+            public function register(): void
+            {
+                $this->app->register(EventsServiceProvider::class);
+            }
+        }
+        PHP);
+    file_put_contents(test()->fixture.'/src/EventsServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Acme\Widget;
+
+        use Illuminate\Support\ServiceProvider;
+
+        class EventsServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                throw new \RuntimeException('events boot failed');
+            }
+        }
+        PHP);
+
+    $process = partisanWithEnv(['PARTISAN_AGENT' => '1'], 'partisan:check');
+
+    expect($process->getExitCode())->toBe(1)
+        ->and($process->getOutput())
+        ->toContain('providers: fail — Acme\Widget\EventsServiceProvider (registered by Acme\Widget\WidgetServiceProvider) threw RuntimeException in boot(): events boot failed')
+        ->toContain('autoload: pass');
+});
+
+it('reports a throwing provider however the command is typed', function (array $args, bool $backslash = false) {
+    if ($backslash) {
+        $composer = json_decode(file_get_contents(test()->fixture.'/composer.json'), true);
+        $composer['extra']['laravel']['providers'] = ['\\Acme\\Widget\\WidgetServiceProvider'];
+        file_put_contents(test()->fixture.'/composer.json', json_encode($composer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    }
+
+    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Acme\Widget;
+
+        use Illuminate\Support\ServiceProvider;
+
+        class WidgetServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                throw new \RuntimeException('widget boot failed');
+            }
+        }
+        PHP);
+
+    $process = partisanWithEnv(['PARTISAN_AGENT' => '1'], ...$args);
+
+    expect($process->getExitCode())->toBe(1, $process->getOutput().$process->getErrorOutput())
+        ->and($process->getOutput())
+        ->toContain('providers: fail — Acme\Widget\WidgetServiceProvider threw RuntimeException in boot(): widget boot failed')
+        ->toContain('autoload: pass');
+})->with([
+    'an option value as its own word' => [['--env', 'testing', 'partisan:check']],
+    'an abbreviation' => [['partisan:ch']],
+    'a provider declared with a leading backslash' => [['partisan:check'], true],
+]);
+
+it('reports a throwing provider and an unregistered one in the same row', function () {
+    $composer = json_decode(file_get_contents(test()->fixture.'/composer.json'), true);
+    $composer['extra']['laravel']['providers'][] = 'Acme\Widget\MissingServiceProvider';
+    file_put_contents(test()->fixture.'/composer.json', json_encode($composer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Acme\Widget;
+
+        use Illuminate\Support\ServiceProvider;
+
+        class WidgetServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                throw new \RuntimeException("first line\n  second line");
+            }
+        }
+        PHP);
+
+    $process = partisanWithEnv(['PARTISAN_AGENT' => '1'], 'partisan:check');
+
+    expect($process->getExitCode())->toBe(1)
+        ->and($process->getOutput())
+        ->toContain('threw RuntimeException in boot(): first line second line (src/WidgetServiceProvider.php:11); not registered: Acme\Widget\MissingServiceProvider')
+        ->toContain('Fix the exception first')
+        ->toContain('Check the class names');
+});
+
 it('still ends a generator with the exception when a provider throws', function () {
     file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
         <?php

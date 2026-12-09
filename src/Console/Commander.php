@@ -12,6 +12,7 @@ use Packstub\Partisan\Foundation\GuardedApplication;
 use Packstub\Partisan\Foundation\Testbench;
 use Packstub\Partisan\PackageContext;
 use Packstub\Partisan\PartisanServiceProvider;
+use Packstub\Partisan\Support\CommandLine;
 
 class Commander extends TestbenchCommander
 {
@@ -75,24 +76,24 @@ class Commander extends TestbenchCommander
 
     protected function hasCommandArgument(): bool
     {
-        return $this->commandArgument() !== null;
+        return CommandLine::commandName() !== null;
     }
 
     /**
-     * The command named on the command line, if any.
+     * Whether the command line runs one of the commands that report
+     * provider failures, abbreviations included.
      */
-    protected function commandArgument(): ?string
+    protected function reportsProviderFailures(): bool
     {
-        /** @var array<int, string> $argv */
-        $argv = $_SERVER['argv'] ?? [];
+        $name = CommandLine::commandName();
 
-        foreach (array_slice($argv, 1) as $argument) {
-            if ($argument !== '' && ! str_starts_with($argument, '-')) {
-                return $argument;
+        foreach (self::REPORTS_PROVIDER_FAILURES as $command) {
+            if (CommandLine::names($name, $command)) {
+                return true;
             }
         }
 
-        return null;
+        return false;
     }
 
     /**
@@ -106,7 +107,7 @@ class Commander extends TestbenchCommander
         return function ($app) use ($testbench) {
             $this->package->applyTo($app);
 
-            if ($app instanceof GuardedApplication && in_array($this->commandArgument(), self::REPORTS_PROVIDER_FAILURES, true)) {
+            if ($app instanceof GuardedApplication && $this->reportsProviderFailures()) {
                 $app->guardProviders($this->package->providers);
             }
 

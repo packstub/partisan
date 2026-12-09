@@ -56,24 +56,17 @@ class CheckCommand extends Command
             return;
         }
 
-        $failures = $this->laravel instanceof GuardedApplication ? $this->laravel->providerFailures() : [];
-
-        if ($failures !== []) {
-            $root = $this->package()->rootPath;
-
-            $this->item(
-                'providers',
-                'fail',
-                implode('; ', array_map(static fn (ProviderFailure $failure): string => $failure->describe($root), array_values($failures))),
-                'Fix the exception first: the rows below describe the package without '.(count($failures) === 1 ? 'that provider' : 'those providers'),
-            );
-
-            return;
-        }
-
+        $app = $this->laravel instanceof GuardedApplication ? $this->laravel : null;
+        $root = $this->package()->rootPath;
+        $problems = array_map(static fn (ProviderFailure $failure): string => $failure->describe($root), array_values($app?->providerFailures() ?? []));
+        $help = $problems === [] ? [] : ['Fix the exception first: the rows below describe the package without '.(count($problems) === 1 ? 'that provider' : 'those providers')];
         $missing = [];
 
         foreach ($declared as $provider) {
+            if ($app?->providerFailed($provider)) {
+                continue;
+            }
+
             try {
                 if (! class_exists($provider) || $this->laravel->getProvider($provider) === null) {
                     $missing[] = $provider;
@@ -84,7 +77,12 @@ class CheckCommand extends Command
         }
 
         if ($missing !== []) {
-            $this->item('providers', 'fail', 'not registered: '.implode(', ', $missing), 'Check the class names in composer.json extra.laravel.providers and that each class is autoloadable');
+            $problems[] = 'not registered: '.implode(', ', $missing);
+            $help[] = 'Check the class names in composer.json extra.laravel.providers and that each class is autoloadable';
+        }
+
+        if ($problems !== []) {
+            $this->item('providers', 'fail', implode('; ', $problems), implode('. ', $help));
 
             return;
         }
