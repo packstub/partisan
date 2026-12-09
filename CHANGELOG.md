@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `partisan:check` and `partisan:about` report a service provider that throws while registering or booting, as a failing `providers` row with the exception, and go on with the other rows (#30)
+- Agent mode works next to Laravel Pulse and any other package that configures the exception handler (`reportable()`, `renderable()`)
+
 ## 1.0.0 — 2026-11-25
 
 Partisan is stable: its commands, the `--fields` syntax, the environment variables and the agent-mode output now follow semantic versioning. Nothing to change when you upgrade from 0.5.

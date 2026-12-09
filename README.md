@@ -145,7 +145,7 @@ After a change, one command answers "does it still boot and is the new thing wir
 vendor/bin/partisan partisan:check
 ```
 
-It boots the package and reports, one line each: the providers declared in `composer.json` are registered; the commands and routes the package contributes; Filament panels with their resource and page counts; the package's migrations applied to an in-memory SQLite; `pint --test` on `src/` and `database/` when Pint is installed; and whether every class under the package's autoload paths (plus `database/factories` and `database/seeders`) can actually be loaded, which catches a factories directory nobody mapped in `autoload-dev`. The exit code is 1 when anything fails, so it works as a CI step too.
+It boots the package and reports, one line each: the providers declared in `composer.json` are registered; the commands and routes the package contributes; Filament panels with their resource and page counts; the package's migrations applied to an in-memory SQLite; `pint --test` on `src/` and `database/` when Pint is installed; and whether every class under the package's autoload paths (plus `database/factories` and `database/seeders`) can actually be loaded, which catches a factories directory nobody mapped in `autoload-dev`. A provider that throws while registering or booting does not end the run: it becomes a failing `providers` line with the exception and where it was thrown, and the other lines describe the package without it. The exit code is 1 when anything fails, so it works as a CI step too.
 
 ## AI coding agents
 

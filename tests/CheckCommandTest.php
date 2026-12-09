@@ -41,7 +41,7 @@ it('applies the package migrations', function () {
     expect($process->getOutput())->toContain('migrations: pass — 1 applied');
 });
 
-it('fails with the exception when a provider throws while booting', function () {
+it('reports a provider that throws while booting and goes on with the other rows', function () {
     file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
         <?php
 
@@ -58,10 +58,66 @@ it('fails with the exception when a provider throws while booting', function () 
         }
         PHP);
 
+    $process = partisanWithEnv(['PARTISAN_AGENT' => '1'], 'partisan:check');
+
+    expect($process->getExitCode())->toBe(1)
+        ->and($process->getOutput())
+        ->toContain('providers: fail — Acme\Widget\WidgetServiceProvider threw RuntimeException in boot(): widget boot failed (src/WidgetServiceProvider.php:11)')
+        ->toContain('commands: pass — none registered by the package')
+        ->toContain('filament: pass — admin: 0 resources, 0 pages')
+        ->toContain('migrations: pass')
+        ->toContain('autoload: pass')
+        ->toContain('Fix the exception first');
+});
+
+it('reports a provider that throws while registering', function () {
+    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Acme\Widget;
+
+        use Illuminate\Support\ServiceProvider;
+
+        class WidgetServiceProvider extends ServiceProvider
+        {
+            public function register(): void
+            {
+                throw new \LogicException('widget register failed');
+            }
+        }
+        PHP);
+
     $process = partisan('partisan:check');
 
+    expect($process->getExitCode())->toBe(1)
+        ->and($process->getOutput())
+        ->toContain('FAIL')
+        ->toContain('WidgetServiceProvider threw LogicException in register(): widget register failed')
+        ->toContain('autoload');
+});
+
+it('still ends a generator with the exception when a provider throws', function () {
+    file_put_contents(test()->fixture.'/src/WidgetServiceProvider.php', <<<'PHP'
+        <?php
+
+        namespace Acme\Widget;
+
+        use Illuminate\Support\ServiceProvider;
+
+        class WidgetServiceProvider extends ServiceProvider
+        {
+            public function boot(): void
+            {
+                throw new \RuntimeException('widget boot failed');
+            }
+        }
+        PHP);
+
+    $process = partisan('make:model', 'Invoice');
+
     expect($process->getExitCode())->not->toBe(0)
-        ->and($process->getOutput().$process->getErrorOutput())->toContain('widget boot failed');
+        ->and($process->getOutput().$process->getErrorOutput())->toContain('widget boot failed')
+        ->and(is_file(test()->fixture.'/src/Models/Invoice.php'))->toBeFalse();
 });
 
 it('fails autoload for a factory whose namespace composer does not map', function () {

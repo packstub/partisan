@@ -4,14 +4,26 @@ namespace Packstub\Partisan\Console;
 
 use Illuminate\Support\ServiceProvider;
 use Orchestra\Testbench\Console\Commander as TestbenchCommander;
+use Orchestra\Testbench\Foundation\Application;
 use Orchestra\Testbench\Foundation\Config;
 use Orchestra\Testbench\Foundation\TestbenchServiceProvider;
 use Packstub\Partisan\Agent\AgentMode;
+use Packstub\Partisan\Foundation\GuardedApplication;
+use Packstub\Partisan\Foundation\Testbench;
 use Packstub\Partisan\PackageContext;
 use Packstub\Partisan\PartisanServiceProvider;
 
 class Commander extends TestbenchCommander
 {
+    /** @var class-string<Application> */
+    protected static string $testbench = Testbench::class;
+
+    /**
+     * Commands that report a package provider that throws while registering
+     * or booting, instead of ending with its exception.
+     */
+    protected const array REPORTS_PROVIDER_FAILURES = ['partisan:check', 'partisan:about'];
+
     /** @var array<int, class-string<ServiceProvider>> */
     protected array $providers = [
         TestbenchServiceProvider::class,
@@ -63,16 +75,24 @@ class Commander extends TestbenchCommander
 
     protected function hasCommandArgument(): bool
     {
+        return $this->commandArgument() !== null;
+    }
+
+    /**
+     * The command named on the command line, if any.
+     */
+    protected function commandArgument(): ?string
+    {
         /** @var array<int, string> $argv */
         $argv = $_SERVER['argv'] ?? [];
 
         foreach (array_slice($argv, 1) as $argument) {
             if ($argument !== '' && ! str_starts_with($argument, '-')) {
-                return true;
+                return $argument;
             }
         }
 
-        return false;
+        return null;
     }
 
     /**
@@ -85,6 +105,10 @@ class Commander extends TestbenchCommander
 
         return function ($app) use ($testbench) {
             $this->package->applyTo($app);
+
+            if ($app instanceof GuardedApplication && in_array($this->commandArgument(), self::REPORTS_PROVIDER_FAILURES, true)) {
+                $app->guardProviders($this->package->providers);
+            }
 
             $testbench($app);
         };

@@ -9,6 +9,8 @@ use Illuminate\Routing\Router;
 use Packstub\Partisan\Agent\AgentMode;
 use Packstub\Partisan\Console\Concerns\InteractsWithPackage;
 use Packstub\Partisan\Database\PackageDatabase;
+use Packstub\Partisan\Foundation\GuardedApplication;
+use Packstub\Partisan\Foundation\ProviderFailure;
 use Packstub\Partisan\Support\AutoloadAudit;
 use Symfony\Component\Process\Process;
 use Throwable;
@@ -50,6 +52,21 @@ class CheckCommand extends Command
 
         if ($declared === []) {
             $this->item('providers', 'skip', 'none declared in composer.json extra.laravel.providers');
+
+            return;
+        }
+
+        $failures = $this->laravel instanceof GuardedApplication ? $this->laravel->providerFailures() : [];
+
+        if ($failures !== []) {
+            $root = $this->package()->rootPath;
+
+            $this->item(
+                'providers',
+                'fail',
+                implode('; ', array_map(static fn (ProviderFailure $failure): string => $failure->describe($root), array_values($failures))),
+                'Fix the exception first: the rows below describe the package without '.(count($failures) === 1 ? 'that provider' : 'those providers'),
+            );
 
             return;
         }
